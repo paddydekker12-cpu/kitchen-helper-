@@ -1,0 +1,99 @@
+name: Uptime Monitor
+
+on:
+  schedule:
+    # Run every 5 minutes
+    - cron: '*/5 * * * *'
+  workflow_dispatch:
+
+jobs:
+  uptime-check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Health Check
+        run: |
+          # Replace with your actual Vercel URL
+          APP_URL=${APP_URL:-"https://your-app.vercel.app"}
+          
+          echo "Checking health endpoint: $APP_URL/health"
+          
+          # Perform health check with timeout
+          response=$(curl -s -o /dev/null -w "%{http_code}" --max-time 30 "$APP_URL/health")
+          
+          if [ "$response" = "200" ]; then
+            echo "✅ Health check passed (HTTP $response)"
+            exit 0
+          else
+            echo "❌ Health check failed (HTTP $response)"
+            
+            # Send alert to Sentry (if configured)
+            if [ -n "$SENTRY_DSN" ]; then
+              curl -X POST "$SENTRY_DSN" \
+                -H "Content-Type: application/json" \
+                -d '{
+                  "message": "Uptime check failed",
+                  "level": "error",
+                  "tags": {
+                    "service": "uptime-monitor",
+                    "endpoint": "'$APP_URL'/health",
+                    "status_code": "'$response'"
+                  },
+                  "extra": {
+                    "url": "'$APP_URL'/health",
+                    "response_code": "'$response'",
+                    "timestamp": "'$(date -u +%Y-%m-%dT%H:%M:%SZ)'"
+                  }
+                }'
+            fi
+            
+            exit 1
+          fi
+        env:
+          APP_URL: ${{ secrets.APP_URL }}
+          SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
+
+  performance-check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Performance Check
+        run: |
+          APP_URL=${APP_URL:-"https://your-app.vercel.app"}
+          
+          echo "Running performance check on: $APP_URL"
+          
+          # Measure response time
+          response_time=$(curl -s -o /dev/null -w "%{time_total}" --max-time 30 "$APP_URL/health")
+          
+          # Convert to milliseconds
+          response_time_ms=$(echo "$response_time * 1000" | bc)
+          
+          echo "Response time: ${response_time_ms}ms"
+          
+          # Alert if response time is too high (>5 seconds)
+          if (( $(echo "$response_time > 5" | bc -l) )); then
+            echo "⚠️ High response time detected: ${response_time_ms}ms"
+            
+            # Send performance alert to Sentry
+            if [ -n "$SENTRY_DSN" ]; then
+              curl -X POST "$SENTRY_DSN" \
+                -H "Content-Type: application/json" \
+                -d '{
+                  "message": "High response time detected",
+                  "level": "warning",
+                  "tags": {
+                    "service": "performance-monitor",
+                    "endpoint": "'$APP_URL'/health"
+                  },
+                  "extra": {
+                    "response_time_ms": "'$response_time_ms'",
+                    "threshold_ms": "5000",
+                    "timestamp": "'$(date -u +%Y-%m-%dT%H:%M:%SZ)'"
+                  }
+                }'
+            fi
+          else
+            echo "✅ Response time is acceptable: ${response_time_ms}ms"
+          fi
+        env:
+          APP_URL: ${{ secrets.APP_URL }}
+          SENTRY_DSN: ${{ secrets.SENTRY_DSN }}

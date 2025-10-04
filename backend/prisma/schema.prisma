@@ -1,0 +1,319 @@
+// Kitchen Helper App - SQLite Compatible Prisma Schema
+// Target: SQLite with multi-household support
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = "file:./dev.db"
+}
+
+// ============================================================================
+// CORE ENTITIES
+// ============================================================================
+
+model Household {
+  id          String   @id @default(cuid())
+  name        String
+  description String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // Relations
+  members         HouseholdMember[]  @relation("HouseholdMembers")
+  pantryItems     PantryItem[]       @relation("HouseholdPantryItems")
+  recipes         Recipe[]           @relation("HouseholdRecipes")
+  shoppingLists   ShoppingList[]     @relation("HouseholdShoppingLists")
+  consumptionLogs ConsumptionLog[]   @relation("HouseholdConsumptionLogs")
+  scanEvents      ScanEvent[]        @relation("HouseholdScanEvents")
+  mealPlans       MealPlan[]         @relation("HouseholdMealPlans")
+  notifications   Notification[]     @relation("HouseholdNotifications")
+
+  @@map("households")
+}
+
+model HouseholdMember {
+  id          String   @id @default(cuid())
+  householdId String
+  userId      String   // Supabase auth.uid or external user ID
+  role        String   @default("MEMBER") // "OWNER" or "MEMBER"
+  joinedAt    DateTime @default(now())
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // Relations
+  household Household @relation("HouseholdMembers", fields: [householdId], references: [id], onDelete: Cascade)
+
+  @@unique([householdId, userId])
+  @@index([userId])
+  @@index([householdId])
+  @@map("household_members")
+}
+
+model IngredientMaster {
+  id           String   @id @default(cuid())
+  name         String   @unique
+  defaultUnit  String   // Unit as string instead of enum
+  category     String?
+  aliases      String?  // JSON string instead of array
+  barcode      String?  @unique // For barcode lookups
+  imageUrl     String?
+  shelfLifeDays Int?    // Average shelf life in days
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  // Relations
+  recipeIngredients RecipeIngredient[] @relation("IngredientRecipeIngredients")
+  pantryItems       PantryItem[]       @relation("IngredientPantryItems")
+  shoppingListItems ShoppingListItem[] @relation("IngredientShoppingListItems")
+
+  @@index([name])
+  @@index([category])
+  @@index([barcode])
+  @@map("ingredient_master")
+}
+
+model Recipe {
+  id           String   @id @default(cuid())
+  title        String
+  description  String?
+  instructions String   // Markdown format
+  servings     Int      @default(1)
+  prepTime     Int?     // minutes
+  cookTime     Int?     // minutes
+  tags         String?  // JSON string instead of array
+  isPublic     Boolean  @default(false)
+  imageUrl     String?
+  householdId  String?  // null for public recipes
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  // Relations
+  household         Household?         @relation("HouseholdRecipes", fields: [householdId], references: [id], onDelete: Cascade)
+  recipeIngredients RecipeIngredient[] @relation("RecipeIngredients")
+  consumptionLogs   ConsumptionLog[]   @relation("RecipeConsumptionLogs")
+  mealPlans         MealPlan[]         @relation("RecipeMealPlans")
+
+  @@index([householdId])
+  @@index([isPublic])
+  @@map("recipes")
+}
+
+model RecipeIngredient {
+  id               String   @id @default(cuid())
+  recipeId         String
+  ingredientId     String?
+  freeTextName     String?  // Fallback for non-master ingredients
+  requiredQuantity Float
+  unit             String   // Unit as string instead of enum
+  isOptional       Boolean  @default(false)
+  notes            String?
+  order            Int      @default(0) // For ordering ingredients in recipe
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  // Relations
+  recipe     Recipe          @relation("RecipeIngredients", fields: [recipeId], references: [id], onDelete: Cascade)
+  ingredient IngredientMaster? @relation("IngredientRecipeIngredients", fields: [ingredientId], references: [id], onDelete: SetNull)
+
+  @@index([recipeId])
+  @@index([ingredientId])
+  @@map("recipe_ingredients")
+}
+
+model PantryItem {
+  id            String    @id @default(cuid())
+  householdId   String
+  ingredientId  String?
+  freeTextName  String?   // Fallback for non-master ingredients
+  quantity      Float
+  unit          String    // Unit as string instead of enum
+  location      String    @default("PANTRY") // Location as string instead of enum
+  expiryDate    DateTime?
+  barcode       String?
+  notes         String?
+  isDeleted     Boolean   @default(false)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  // Relations
+  household        Household        @relation("HouseholdPantryItems", fields: [householdId], references: [id], onDelete: Cascade)
+  ingredient       IngredientMaster? @relation("IngredientPantryItems", fields: [ingredientId], references: [id], onDelete: SetNull)
+  consumptionLogs  ConsumptionLog[] @relation("PantryItemConsumptionLogs")
+
+  @@index([householdId])
+  @@index([ingredientId])
+  @@index([location])
+  @@index([expiryDate])
+  @@index([barcode])
+  @@index([isDeleted])
+  @@map("pantry_items")
+}
+
+model ShoppingList {
+  id          String   @id @default(cuid())
+  householdId String
+  name        String
+  description String?
+  status      String   @default("DRAFT") // Status as string instead of enum
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // Relations
+  household Household           @relation("HouseholdShoppingLists", fields: [householdId], references: [id], onDelete: Cascade)
+  items     ShoppingListItem[]  @relation("ShoppingListItems")
+
+  @@index([householdId])
+  @@index([status])
+  @@map("shopping_lists")
+}
+
+model ShoppingListItem {
+  id             String   @id @default(cuid())
+  shoppingListId String
+  ingredientId   String?
+  freeTextName   String?  // Fallback for non-master ingredients
+  quantity       Float
+  unit           String   // Unit as string instead of enum
+  isPurchased    Boolean  @default(false)
+  store          String?
+  aisle          String?
+  notes          String?
+  order          Int      @default(0) // For ordering items in list
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  // Relations
+  shoppingList ShoppingList      @relation("ShoppingListItems", fields: [shoppingListId], references: [id], onDelete: Cascade)
+  ingredient   IngredientMaster? @relation("IngredientShoppingListItems", fields: [ingredientId], references: [id], onDelete: SetNull)
+
+  @@index([shoppingListId])
+  @@index([ingredientId])
+  @@index([isPurchased])
+  @@map("shopping_list_items")
+}
+
+model ConsumptionLog {
+  id           String   @id @default(cuid())
+  householdId  String
+  recipeId     String?
+  pantryItemId String
+  quantityUsed Float
+  unit         String   // Unit as string instead of enum
+  reason       String   @default("COOK") // Reason as string instead of enum
+  notes        String?
+  consumedAt   DateTime @default(now())
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  // Relations
+  household  Household  @relation("HouseholdConsumptionLogs", fields: [householdId], references: [id], onDelete: Cascade)
+  recipe     Recipe?    @relation("RecipeConsumptionLogs", fields: [recipeId], references: [id], onDelete: SetNull)
+  pantryItem PantryItem @relation("PantryItemConsumptionLogs", fields: [pantryItemId], references: [id], onDelete: Cascade)
+
+  @@index([householdId])
+  @@index([recipeId])
+  @@index([pantryItemId])
+  @@index([consumedAt])
+  @@map("consumption_logs")
+}
+
+model UnitConversion {
+  id           String   @id @default(cuid())
+  fromUnit     String   // Unit as string instead of enum
+  toUnit       String   // Unit as string instead of enum
+  factor       Float    // multiplier to convert fromUnit to toUnit
+  category     String   // 'mass', 'volume', 'length', etc.
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@unique([fromUnit, toUnit])
+  @@index([category])
+  @@map("unit_conversions")
+}
+
+model ScanEvent {
+  id          String   @id @default(cuid())
+  householdId String
+  type        String   // Type as string instead of enum: 'BARCODE', 'RECEIPT', 'PHOTO'
+  rawPayload  String   // JSON string of raw scan data
+  parsedItems String   // JSON string of parsed items
+  confidence  Float?   // Confidence score for parsing
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // Relations
+  household Household @relation("HouseholdScanEvents", fields: [householdId], references: [id], onDelete: Cascade)
+
+  @@index([householdId])
+  @@index([type])
+  @@index([createdAt])
+  @@map("scan_events")
+}
+
+model PurchaseHint {
+  id              String   @id @default(cuid())
+  householdId     String
+  itemName        String
+  avgShelfLifeDays Int?
+  lastSeenAt      DateTime @default(now())
+  frequency       Int      @default(1) // How often this item is purchased
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@unique([householdId, itemName])
+  @@index([householdId])
+  @@index([itemName])
+  @@index([lastSeenAt])
+  @@map("purchase_hints")
+}
+
+model MealPlan {
+  id          String   @id @default(cuid())
+  householdId String
+  date        DateTime
+  mealType    String   // 'BREAKFAST', 'LUNCH', 'DINNER', 'SNACK'
+  recipeId    String?
+  recipeTitle String?  // Fallback for non-recipe meals
+  servings    Int      @default(1)
+  notes       String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // Relations
+  household Household @relation("HouseholdMealPlans", fields: [householdId], references: [id], onDelete: Cascade)
+  recipe    Recipe?   @relation("RecipeMealPlans", fields: [recipeId], references: [id], onDelete: SetNull)
+
+  @@index([householdId])
+  @@index([date])
+  @@index([mealType])
+  @@index([recipeId])
+  @@map("meal_plans")
+}
+
+model Notification {
+  id          String   @id @default(cuid())
+  householdId String
+  userId      String   // Target user ID (Supabase auth.uid)
+  type        String   // 'EXPIRY_WARNING', 'SHOPPING_LIST_UPDATED', 'ITEM_EXPIRED', etc.
+  title       String
+  message     String
+  data        String?  // JSON string for additional data
+  isRead      Boolean  @default(false)
+  priority    String   @default("NORMAL") // 'LOW', 'NORMAL', 'HIGH', 'URGENT'
+  expiresAt   DateTime? // Optional expiry for the notification
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // Relations
+  household Household @relation("HouseholdNotifications", fields: [householdId], references: [id], onDelete: Cascade)
+
+  @@index([householdId])
+  @@index([userId])
+  @@index([isRead])
+  @@index([type])
+  @@index([createdAt])
+  @@map("notifications")
+}

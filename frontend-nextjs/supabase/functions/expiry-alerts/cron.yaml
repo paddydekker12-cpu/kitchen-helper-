@@ -1,0 +1,33 @@
+# Cron configuration for expiry alerts
+# This file defines when the expiry alerts function should run
+
+# Run every day at 9:00 AM UTC
+# This ensures users get alerts in the morning when they're planning their day
+schedule: "0 9 * * *"
+
+# Alternative schedules (uncomment one if you prefer different timing):
+# Run every day at 8:00 AM UTC
+# schedule: "0 8 * * *"
+
+# Run twice daily at 8:00 AM and 6:00 PM UTC
+# schedule: "0 8,18 * * *"
+
+# Run every 6 hours
+# schedule: "0 */6 * * *"
+
+# Run only on weekdays at 9:00 AM UTC
+# schedule: "0 9 * * 1-5"
+
+# Environment variables for the function
+env:
+  # These will be set in your Supabase project settings
+  SUPABASE_URL: "your-supabase-url"
+  SUPABASE_SERVICE_ROLE_KEY: "your-service-role-key"
+  
+  # Optional: Email service configuration
+  # RESEND_API_KEY: "your-resend-api-key"
+  # SENDGRID_API_KEY: "your-sendgrid-api-key"
+  
+  # Optional: Custom settings
+  EXPIRY_ALERT_DAYS: "3"  # Number of days ahead to check for expiry
+  ENABLE_EMAIL_NOTIFICATIONS: "true"
