@@ -23,14 +23,8 @@ class SentryService {
         options.tracesSampleRate = _getTracesSampleRate();
         options.profilesSampleRate = _getProfilesSampleRate();
         
-        // Platform-specific settings
-        if (kIsWeb) {
-          options.platform = SentryPlatform.web;
-        } else if (Platform.isAndroid) {
-          options.platform = SentryPlatform.android;
-        } else if (Platform.isIOS) {
-          options.platform = SentryPlatform.iOS;
-        }
+        // Platform detection is handled automatically by Sentry SDK
+        // No need to manually set platform - it's auto-detected
 
         // Performance monitoring
         options.enableAutoPerformanceTracing = true;
